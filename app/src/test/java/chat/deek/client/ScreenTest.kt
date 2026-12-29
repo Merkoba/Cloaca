@@ -3,6 +3,8 @@ package chat.deek.client
 import android.app.Application
 import android.graphics.Bitmap
 import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -33,6 +35,8 @@ class ScreenTest {
     private val server = MockWebServer()
     private val received = CopyOnWriteArrayList<JSONObject>()
     private val paths = CopyOnWriteArrayList<String>()
+    private val uploads = CopyOnWriteArrayList<String>()
+    private var caption by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue())
     @Volatile private var socket: WebSocket? = null
     @Volatile private var loggedIn = true
     private var vm: ChatViewModel? = null
@@ -57,6 +61,7 @@ class ScreenTest {
                                 """{"type":"message","roomId":${o.getLong("roomId")},"userId":7,"data":{"id":900,"userId":7,"name":"me","text":${JSONObject.quote(o.getString("data"))},"files":null,"mentions":null}}""")
                         }
                     })
+                    path.startsWith("/message/send/") -> { uploads += request.body.readUtf8(); "{}" }
                     path == "/storage/files/clip.mp4" -> "x".repeat(5000)
                     path == "/user" -> """{"id":7,"name":"me","color":"#8bd5ff","role":2}"""
                     path == "/rooms/fetch/subscribed" -> """[{"room":{"id":1,"name":"main","isRealtime":true}},{"room":{"id":2,"name":"music"}}]"""
@@ -264,5 +269,80 @@ class ScreenTest {
         assertEquals(5000, play()); assertEquals(5000, play())
         assertEquals(1, asked("/storage/files/clip.mp4"))
         cache.release()
+    }
+
+    private fun heard(words: String) = android.os.Bundle().apply {
+        putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(words))
+    }
+
+    @Test fun dictationWritesButNeverSends() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val service = android.content.ComponentName("speech", "Service")
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        shadowOf(app.packageManager).addServiceIfNotPresent(service)
+        shadowOf(app.packageManager).addIntentFilterForService(service, android.content.IntentFilter("android.speech.RecognitionService"))
+        android.provider.Settings.Secure.putString(app.contentResolver, "voice_recognition_service", service.flattenToString())
+        launch()
+        waitText("good morning birds")
+        compose.onNode(hasSetTextAction()).performTextInput("so")
+        compose.onNodeWithContentDescription("Dictate").performClick()
+        waitFor { compose.onAllNodesWithContentDescription("Stop dictating").fetchSemanticsNodes().isNotEmpty() }
+        shadowOf(Looper.getMainLooper()).idle()
+        val speech = shadowOf(org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        speech.triggerOnPartialResults(heard("hello big"))
+        waitText("so hello big")
+        shot("dictation")
+        speech.triggerOnResults(heard("hello big birds"))
+        speech.triggerOnPartialResults(heard("how are you"))
+        waitText("so hello big birds how are you")
+        compose.onNodeWithContentDescription("Stop dictating").performClick()
+        speech.triggerOnResults(heard("how are you today"))
+        waitText("so hello big birds how are you today")
+
+        // A reply added while dictating stays, and dictation stops.
+        compose.onNodeWithContentDescription("Dictate").performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.onAllNodesWithContentDescription("Reply").onFirst().performClick()
+        waitFor { compose.onAllNodesWithContentDescription("Dictate").fetchSemanticsNodes().isNotEmpty() }
+        waitText(">>")
+        compose.onNode(hasSetTextAction()).performTextReplacement("so hello big birds how are you today")
+
+        assertFalse(received.any { it.getString("type").startsWith("message") })
+        compose.onNodeWithContentDescription("Send").performClick()
+        waitFor { received.any { it.getString("type") == "message" && it.getString("data") == "so hello big birds how are you today" } }
+    }
+
+    @Test fun cameraPhotosAreShrunkTurnedAndLoseTheirLocation() {
+        val file = Camera.newFile(ApplicationProvider.getApplicationContext())
+        file.outputStream().use { Bitmap.createBitmap(5000, 3000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it) }
+
+        android.media.ExifInterface(file.path).apply {
+            setAttribute("Orientation", "6")
+            setAttribute("GPSLatitude", "9/1,55/1,0/1")
+            setAttribute("GPSLatitudeRef", "N")
+            saveAttributes()
+        }
+
+        assertNotNull(android.media.ExifInterface(file.path).getAttribute("GPSLatitude"))
+        kotlinx.coroutines.runBlocking { Camera.prepare(file) }
+        val size = android.graphics.BitmapFactory.decodeFile(file.path)
+        assertEquals(2048, size.height)
+        assertTrue(size.width in 1228..1229)
+        assertNull(android.media.ExifInterface(file.path).getAttribute("GPSLatitude"))
+    }
+
+    @Test fun photosCanGetACaption() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val file = Camera.newFile(app).apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val vm = ChatViewModel(app, DeekApi(server.url("/").toString(), CookieJar.NO_COOKIES, "test"))
+        this.vm = vm
+        compose.setContent { CloacaTheme { if (vm.screen == Screen.CHAT) Composer(vm, 1, caption, { caption = it }, emptyList(), {}, {}, listOf(Camera.uri(app, file))) } }
+        vm.onVisible()
+        waitText("Add a caption")
+        shot("caption")
+        compose.onNode(hasSetTextAction()).performTextInput("my bird")
+        compose.onNodeWithContentDescription("Send").performClick()
+        waitFor { uploads.isNotEmpty() }
+        assertTrue(uploads.single().contains("my bird")); assertTrue(uploads.single().contains(file.name))
     }
 }

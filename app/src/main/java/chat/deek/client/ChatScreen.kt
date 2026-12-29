@@ -1,18 +1,11 @@
 package chat.deek.client
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,11 +14,9 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -366,77 +357,6 @@ private fun ImagePreview(vm: ChatViewModel, f: Attachment, onOpen: () -> Unit) {
         // A missing thumbnail falls back to the full file, which follows the stricter rule for big ones.
         onError = { if (download && !full) full = true else failed = true },
     )
-}
-
-@Composable
-private fun Composer(
-    vm: ChatViewModel, roomId: Long, value: TextFieldValue, onChange: (TextFieldValue) -> Unit, picked: Collection<User>,
-    onPick: (User) -> Unit, onEmoji: (String) -> Unit,
-) {
-    var files by rememberSaveable { mutableStateOf<List<Uri>>(emptyList()) }
-    var showEmoji by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { files = (files + it).distinct().take(10) }
-
-    // The word being typed right before the cursor, if it starts with "@".
-    val query = Regex("""(?<!\S)@(\S*)$""").find(value.text.take(value.selection.min))
-
-    val matches = if (query == null) emptyList() else vm.online[roomId].orEmpty()
-        .filter { it.name.contains(query.groupValues[1], ignoreCase = true) && it.id != vm.me?.id }.take(8)
-
-    Column(Modifier.fillMaxWidth().background(Surface1)) {
-        if (matches.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(matches, key = { it.id }) { u ->
-                SuggestionChip({
-                    onPick(u)
-                    val start = query!!.range.first
-                    val new = value.text.replaceRange(start, value.selection.min, "@${u.name} ")
-                    onChange(TextFieldValue(new, TextRange(start + u.name.length + 2)))
-                }, { Text(u.name, color = nameColor(u.color)) })
-            }
-        }
-
-        if (files.isNotEmpty()) LazyRow(contentPadding = PaddingValues(12.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(files) { uri ->
-                Box(Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(Surface2)) {
-                    AsyncImage(uri, "Attached file", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-
-                    IconButton({ files = files - uri }, Modifier.align(Alignment.TopEnd).size(24.dp).background(Color(0xAA000000), CircleShape), enabled = !vm.uploading) {
-                        Icon(Icons.Default.Close, "Remove", Modifier.size(14.dp))
-                    }
-                }
-            }
-        }
-
-        if (vm.uploading) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.Bottom) {
-            IconButton({ picker.launch("*/*") }) { Icon(Icons.Default.AttachFile, "Attach files", tint = Muted) }
-
-            TextField(
-                value, { if (it.text.length <= 5000) onChange(it) }, Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 6,
-                shape = RoundedCornerShape(22.dp),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
-                trailingIcon = { IconButton({ showEmoji = !showEmoji }) { Icon(Icons.Default.EmojiEmotions, "Emojis", tint = Muted) } },
-                colors = TextFieldDefaults.colors(
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                    focusedContainerColor = Surface2, unfocusedContainerColor = Surface2,
-                ),
-            )
-
-            IconButton({
-                if (files.isNotEmpty()) vm.sendFiles(RichText.serializeMentions(value.text, picked), files) { files = emptyList(); onChange(TextFieldValue()) }
-                else if (vm.send(value.text, picked)) onChange(TextFieldValue())
-            }, enabled = !vm.uploading && (value.text.isNotBlank() || files.isNotEmpty())) {
-                Icon(Icons.AutoMirrored.Filled.Send, "Send")
-            }
-        }
-
-        if (showEmoji) LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.height(220.dp), contentPadding = PaddingValues(8.dp)) {
-            items(vm.emojis) { (name, path) ->
-                AsyncImage(vm.url(path), name, Modifier.size(48.dp).clickable { onEmoji(name) }.padding(6.dp))
-            }
-        }
-    }
 }
 
 @Composable

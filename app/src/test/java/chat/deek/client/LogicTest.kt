@@ -68,6 +68,15 @@ class LogicTest {
         assertFalse(saver.loadsAlone(big = false, metered = true)); assertTrue(saver.loadsAlone(big = true, metered = false))
     }
 
+    @Test fun dictatedWordsFitIntoTheText() {
+        fun words(before: String, after: String) = Dictation.splice(before, "big bird", after)
+        assertEquals("big bird", words("", "").text)
+        assertEquals("a big bird", words("a", "").text)
+        assertEquals("a big bird here", words("a ", "here").text)
+        assertEquals("a big bird!", words("a ", "!").text)
+        assertEquals(10, words("a", " here").selection.start)
+    }
+
     @Test fun loginDetection() {
         assertTrue(isChatPage("https://deek.chat/"))
         assertFalse(isChatPage("https://deek.chat/guest")); assertFalse(isChatPage("https://deek.chat/captcha"))

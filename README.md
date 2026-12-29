@@ -17,6 +17,15 @@ This is an early version. It was built by studying how the web client talks to t
 - Greentext, links and the site's own emojis
 - Messages from people you blocked on the site stay hidden
 
+### Writing
+
+- **Dictation**: tap the microphone and your words appear in the message box. You check them and send them yourself
+- **Camera**: take a photo without leaving the chat
+- Preview pictures and add a caption before sending
+- Photos taken in the app are made smaller, and their location is removed
+
+Dictation uses the speech service of your phone, which may process your voice online.
+
 ### Rooms
 
 - Room list with unread counts
@@ -99,7 +108,9 @@ Cloaca is written in Kotlin with Jetpack Compose. It uses OkHttp for networking,
 | `Model.kt` | Users, rooms and messages, and how they are read from the server |
 | `RichText.kt` | Turns message markup into text, links, replies, mentions and emojis |
 | `ChatViewModel.kt` | Session, live events and everything the screens can do |
-| `ChatScreen.kt` | The chat, room list and message box |
+| `ChatScreen.kt` | The chat, and room list |
+| `Composer.kt` | The message box: files, camera, emojis, dictation and sending |
+| `Dictation.kt`, `Camera.kt` | Voice to text, and preparing photos |
 | `Viewer.kt` | Full-screen pictures, video and audio |
 | `Media.kt` | What may be downloaded, and the cache for played media |
 | `Settings.kt` | Settings and their screen |
