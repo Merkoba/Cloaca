@@ -2,6 +2,9 @@ package chat.deek.client
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -44,6 +47,7 @@ class CloacaApp : Application(), ImageLoaderFactory {
         .components {
             add(if (android.os.Build.VERSION.SDK_INT >= 28) ImageDecoderDecoder.Factory() else GifDecoder.Factory())
         }
+        .respectCacheHeaders(false) // shared files never change, so a saved copy is always good
         .crossfade(true)
         .build()
 }
@@ -69,6 +73,9 @@ class ChatViewModel(app: Application, private val api: DeekApi) : AndroidViewMod
     var loadingOlder by mutableStateOf(false); private set
     var uploading by mutableStateOf(false); private set
     var loadError by mutableStateOf<String?>(null); private set
+    var settings by mutableStateOf(Settings.load(prefs)); private set
+    var metered by mutableStateOf(false); internal set
+    private val wanted = mutableStateMapOf<String, Unit>()
     private val noMoreHistory = mutableSetOf<Long>()
     private var socket: WebSocket? = null
     private var visible = false
@@ -79,6 +86,29 @@ class ChatViewModel(app: Application, private val api: DeekApi) : AndroidViewMod
     val room: Room? get() = rooms.firstOrNull { it.id == currentRoom }
     val http get() = api.http
     fun url(path: String) = api.url(path)
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            val limited = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            main.post { metered = limited }
+        }
+    }
+
+    init {
+        metered = connectivity.isActiveNetworkMetered
+        connectivity.registerDefaultNetworkCallback(network)
+    }
+
+    fun change(new: Settings) {
+        settings = new
+        new.save(prefs)
+    }
+
+    /** Whether to download a picture now: the settings allow it, or the user tapped it. */
+    fun mayLoad(big: Boolean = false, name: String? = null) = settings.loadsAlone(big, metered) || name != null && name in wanted
+
+    fun want(name: String) { wanted[name] = Unit }
 
     // ---- Session ----
 
@@ -397,7 +427,10 @@ class ChatViewModel(app: Application, private val api: DeekApi) : AndroidViewMod
         try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("Deek", e) }
     }
 
-    override fun onCleared() = disconnect()
+    override fun onCleared() {
+        connectivity.unregisterNetworkCallback(network)
+        disconnect()
+    }
 
     companion object {
         val ALLOWED = setOf("png", "apng", "gif", "jpg", "jpeg", "webp", "jfif", "wav", "mpeg", "mp3", "ogg", "flac", "opus", "m4a", "mp4", "webm", "mkv", "mov", "pdf")

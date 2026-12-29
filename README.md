@@ -30,6 +30,14 @@ This is an early version. It was built by studying how the web client talks to t
 - View pictures full screen, with pinch to zoom
 - Play video and audio inside the app
 
+### Data use
+
+- Video and audio download only when you play them, and recent ones are kept (up to 300 MB) so replays are free
+- Pictures load as small thumbnails until you open them
+- GIFs load by themselves always, only on Wi-Fi (the default) or only when tapped
+- **Data saver** stops all pictures from loading by themselves on mobile data. Ones already on the phone still show
+- Nothing is downloaded while the app is in the background
+
 ### Not there yet
 
 - Notifications. The app disconnects when you leave it
@@ -93,6 +101,8 @@ Cloaca is written in Kotlin with Jetpack Compose. It uses OkHttp for networking,
 | `ChatViewModel.kt` | Session, live events and everything the screens can do |
 | `ChatScreen.kt` | The chat, room list and message box |
 | `Viewer.kt` | Full-screen pictures, video and audio |
+| `Media.kt` | What may be downloaded, and the cache for played media |
+| `Settings.kt` | Settings and their screen |
 | `MainActivity.kt` | Startup, theme and the login page |
 
 ### How deek.chat works

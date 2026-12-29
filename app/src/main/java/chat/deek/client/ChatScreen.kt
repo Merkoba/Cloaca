@@ -158,6 +158,7 @@ private fun PendingDm(vm: ChatViewModel, room: Room) = Row(
 @Composable
 private fun RoomDrawer(vm: ChatViewModel, onOpen: (Long) -> Unit) = ModalDrawerSheet(drawerContainerColor = Surface1) {
     var browsing by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf<Room?>(null) }
 
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp)) {
@@ -197,10 +198,13 @@ private fun RoomDrawer(vm: ChatViewModel, onOpen: (Long) -> Unit) = ModalDrawerS
 
     HorizontalDivider(color = Surface2)
 
-    Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text(vm.me?.name.orEmpty(), color = nameColor(vm.me?.color.orEmpty()), fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(vm.me?.name.orEmpty(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = nameColor(vm.me?.color.orEmpty()), fontWeight = FontWeight.Bold)
+        IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Settings", tint = Muted) }
         TextButton(vm::logout) { Text("Log out") }
     }
+
+    if (settings) SettingsSheet(vm) { settings = false }
 
     leaving?.let { r ->
         AlertDialog(
@@ -312,7 +316,7 @@ private fun MessageText(vm: ChatViewModel, m: Message, onJump: (Long) -> Unit) {
                     appendInlineContent(p.path, ":${p.label}:")
 
                     inline[p.path] = InlineTextContent(Placeholder(2.em, 2.em, PlaceholderVerticalAlign.TextCenter)) {
-                        AsyncImage(vm.url(p.path), p.label, Modifier.fillMaxSize())
+                        EmojiImage(vm, p)
                     }
                 }
             }
@@ -324,21 +328,43 @@ private fun MessageText(vm: ChatViewModel, m: Message, onJump: (Long) -> Unit) {
     Text(text, Modifier.alpha(if (m.live) .65f else 1f), inlineContent = inline, fontStyle = if (m.live) FontStyle.Italic else null, fontSize = 15.sp, lineHeight = 21.sp)
 }
 
+/** Falls back to the emoji's name when it can't be shown. */
+@Composable
+private fun EmojiImage(vm: ChatViewModel, emoji: Piece.Emoji) {
+    val download = vm.mayLoad()
+    var failed by remember(emoji.path, download) { mutableStateOf(false) }
+
+    if (failed) Text(":${emoji.label}:", color = Muted, fontSize = 9.sp, lineHeight = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    else AsyncImage(picture(vm.url(emoji.path), download), emoji.label, Modifier.fillMaxSize(), onError = { failed = true })
+}
+
 @Composable
 private fun FilePreview(vm: ChatViewModel, f: Attachment, onOpen: () -> Unit) {
-    if (f.kind == Attachment.Kind.IMAGE) {
-        var full by remember { mutableStateOf(!f.hasThumbnail) }
-
-        AsyncImage(
-            vm.url((if (full) "/storage/files/" else "/storage/thumbnails/") + f.name), "Image",
-            Modifier.padding(vertical = 4.dp).heightIn(min = 48.dp, max = 260.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(Surface2).clickable(onClick = onOpen),
-            contentScale = ContentScale.Fit, onError = { full = true },
-        )
-    } else AssistChip(
+    if (f.kind == Attachment.Kind.IMAGE) ImagePreview(vm, f, onOpen)
+    else AssistChip(
         onClick = onOpen, label = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = {
             Icon(when (f.kind) { Attachment.Kind.VIDEO -> Icons.Default.PlayArrow; Attachment.Kind.AUDIO -> Icons.Default.MusicNote; else -> Icons.Default.Description }, null)
         },
+    )
+}
+
+@Composable
+private fun ImagePreview(vm: ChatViewModel, f: Attachment, onOpen: () -> Unit) {
+    var full by remember { mutableStateOf(!f.hasThumbnail) }
+    val download = vm.mayLoad(full, f.name)
+    var failed by remember(full, download) { mutableStateOf(false) }
+
+    if (failed) AssistChip(
+        onClick = { if (download) onOpen() else vm.want(f.name) },
+        label = { Text(if (download) "Couldn't load picture" else "${f.extension.drop(1).uppercase()} · tap to load") },
+        leadingIcon = { Icon(if (download) Icons.Default.BrokenImage else Icons.Default.Download, null) },
+    ) else AsyncImage(
+        picture(vm.url((if (full) "/storage/files/" else "/storage/thumbnails/") + f.name), download), "Image",
+        Modifier.padding(vertical = 4.dp).heightIn(min = 48.dp, max = 260.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(Surface2).clickable(onClick = onOpen),
+        contentScale = ContentScale.Fit,
+        // A missing thumbnail falls back to the full file, which follows the stricter rule for big ones.
+        onError = { if (download && !full) full = true else failed = true },
     )
 }
 
@@ -418,7 +444,7 @@ private fun Avatar(vm: ChatViewModel, name: String, color: String, picture: Stri
     Modifier.size(36.dp).clip(CircleShape).background(nameColor(color).copy(alpha = .25f)), Alignment.Center,
 ) {
     Text(name.take(1).uppercase(), color = nameColor(color), fontWeight = FontWeight.Bold)
-    if (picture.isNotEmpty()) AsyncImage(vm.url("/storage/profilePictures/$picture"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    if (picture.isNotEmpty()) AsyncImage(picture(vm.url("/storage/profilePictures/$picture"), vm.mayLoad()), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
 }
 
 /** The user's chosen colour, lightened when it would be unreadable on the dark background. */

@@ -58,6 +58,16 @@ class LogicTest {
         assertTrue(JSONObject(Json.outgoing("ping", null, null)).isNull("roomId"))
     }
 
+    @Test fun picturesFollowTheSettings() {
+        val wifi = Settings()
+        assertTrue(wifi.loadsAlone(big = true, metered = false)); assertFalse(wifi.loadsAlone(big = true, metered = true))
+        assertTrue(wifi.loadsAlone(big = false, metered = true))
+        assertTrue(Settings(FullSize.ALWAYS).loadsAlone(big = true, metered = true))
+        assertFalse(Settings(FullSize.TAP).loadsAlone(big = true, metered = false))
+        val saver = Settings(FullSize.ALWAYS, dataSaver = true)
+        assertFalse(saver.loadsAlone(big = false, metered = true)); assertTrue(saver.loadsAlone(big = true, metered = false))
+    }
+
     @Test fun loginDetection() {
         assertTrue(isChatPage("https://deek.chat/"))
         assertFalse(isChatPage("https://deek.chat/guest")); assertFalse(isChatPage("https://deek.chat/captcha"))

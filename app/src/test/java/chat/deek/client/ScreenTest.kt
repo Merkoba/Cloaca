@@ -57,6 +57,7 @@ class ScreenTest {
                                 """{"type":"message","roomId":${o.getLong("roomId")},"userId":7,"data":{"id":900,"userId":7,"name":"me","text":${JSONObject.quote(o.getString("data"))},"files":null,"mentions":null}}""")
                         }
                     })
+                    path == "/storage/files/clip.mp4" -> "x".repeat(5000)
                     path == "/user" -> """{"id":7,"name":"me","color":"#8bd5ff","role":2}"""
                     path == "/rooms/fetch/subscribed" -> """[{"room":{"id":1,"name":"main","isRealtime":true}},{"room":{"id":2,"name":"music"}}]"""
                     path == "/user/blocked" -> """{"66":{"id":66,"name":"troll"}}"""
@@ -87,6 +88,7 @@ class ScreenTest {
         val vm = ChatViewModel(ApplicationProvider.getApplicationContext(), DeekApi(server.url("/").toString(), CookieJar.NO_COOKIES, "test"))
         compose.setContent { CloacaTheme { if (vm.screen == Screen.CHAT) ChatScreen(vm) } }
         this.vm = vm
+        vm.metered = false
         vm.onVisible()
         return vm
     }
@@ -95,9 +97,9 @@ class ScreenTest {
     private fun waitText(text: String) = waitFor { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun push(json: String) { socket!!.send(json) }
 
-    private fun shot(name: String) {
+    private fun shot(name: String, last: Boolean = false) {
         val file = File("build/screenshots/$name.png").apply { parentFile!!.mkdirs() }
-        val view = (compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().root as ViewRootForTest).view
+        val view = (compose.onAllNodes(isRoot()).let { if (last) it.onLast() else it.onFirst() }.fetchSemanticsNode().root as ViewRootForTest).view
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         compose.runOnIdle { view.draw(android.graphics.Canvas(bitmap)) }
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -207,5 +209,60 @@ class ScreenTest {
     @Test fun missingPictureSaysWhy() {
         openFile("gone.jpg")
         waitText("no longer on the server")
+    }
+
+    private fun receiveFile(name: String) =
+        push("""{"type":"files","roomId":1,"userId":5,"data":{"id":300,"userId":5,"name":"toucan","text":"","files":[{"name":"$name","extension":".${name.substringAfterLast('.')}"}]}}""")
+
+    private fun asked(path: String) = paths.count { it == "GET $path" }
+
+    @Test fun gifsWaitForATapOnMobileData() {
+        val vm = launch()
+        waitText("good morning birds")
+        compose.runOnIdle { vm.metered = true }
+        receiveFile("party.gif")
+        waitText("GIF · tap to load"); shot("tap-to-load")
+        assertEquals(0, asked("/storage/files/party.gif"))
+        compose.onNodeWithText("GIF · tap to load").performClick()
+        waitFor { asked("/storage/files/party.gif") == 1 }
+    }
+
+    @Test fun gifsLoadAloneOnWifi() {
+        launch()
+        waitText("good morning birds")
+        receiveFile("party.gif")
+        waitFor { asked("/storage/files/party.gif") == 1 }
+    }
+
+    @Test fun dataSaverHoldsBackThumbnails() {
+        val vm = launch()
+        waitText("good morning birds")
+        compose.onNodeWithContentDescription("Rooms").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        waitText("Data saver")
+        compose.onNodeWithText("Data saver").performClick()
+        waitFor { vm.settings.dataSaver }
+        compose.runOnIdle { vm.metered = true }
+        compose.waitForIdle(); shot("settings", last = true)
+        receiveFile("pic.jpg")
+        waitText("JPG · tap to load")
+        assertEquals(0, asked("/storage/thumbnails/pic.jpg"))
+        assertTrue(Settings.load(ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("deek", 0)).dataSaver)
+    }
+
+    @Test fun playedMediaIsNotDownloadedTwice() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val cache = PlayedMedia.open(context, File(context.cacheDir, "test-played"))
+        val source = PlayedMedia.source(okhttp3.OkHttpClient(), cache)
+
+        fun play(): Int {
+            val s = source.createDataSource()
+            s.open(androidx.media3.datasource.DataSpec(android.net.Uri.parse(server.url("/storage/files/clip.mp4").toString())))
+            return try { androidx.media3.datasource.DataSourceUtil.readToEnd(s).size } finally { s.close() }
+        }
+
+        assertEquals(5000, play()); assertEquals(5000, play())
+        assertEquals(1, asked("/storage/files/clip.mp4"))
+        cache.release()
     }
 }
