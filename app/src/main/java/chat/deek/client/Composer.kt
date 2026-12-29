@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -91,6 +92,7 @@ fun Composer(
     // Never keep listening after leaving the room or the app.
     LifecycleStartEffect(dictation) { onStopOrDispose { dictation.cancel() } }
 
+    BackHandler(showEmoji) { showEmoji = false }
     LaunchedEffect(value.text) { dictation.check(value.text) }
 
     fun send() {

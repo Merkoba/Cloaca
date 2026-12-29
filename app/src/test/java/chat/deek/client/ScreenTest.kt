@@ -40,6 +40,7 @@ class ScreenTest {
     @Volatile private var socket: WebSocket? = null
     @Volatile private var loggedIn = true
     private var vm: ChatViewModel? = null
+    private lateinit var back: androidx.activity.OnBackPressedDispatcherOwner
 
     @Before fun setUp() {
         val now = System.currentTimeMillis() / 1000
@@ -91,7 +92,12 @@ class ScreenTest {
 
     private fun launch(): ChatViewModel {
         val vm = ChatViewModel(ApplicationProvider.getApplicationContext(), DeekApi(server.url("/").toString(), CookieJar.NO_COOKIES, "test"))
-        compose.setContent { CloacaTheme { if (vm.screen == Screen.CHAT) ChatScreen(vm) } }
+
+        compose.setContent {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!
+            CloacaTheme { if (vm.screen == Screen.CHAT) ChatScreen(vm) }
+        }
+
         this.vm = vm
         vm.metered = false
         vm.onVisible()
@@ -344,5 +350,23 @@ class ScreenTest {
         compose.onNodeWithContentDescription("Send").performClick()
         waitFor { uploads.isNotEmpty() }
         assertTrue(uploads.single().contains("my bird")); assertTrue(uploads.single().contains(file.name))
+    }
+
+    @Test fun backClosesThingsButNeverLeavesTheChat() {
+        val vm = launch()
+        waitText("good morning birds")
+        fun pressBack() = compose.runOnIdle { back.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithContentDescription("Emojis").performClick()
+        compose.onNodeWithContentDescription("birb").assertExists()
+        pressBack()
+        compose.onNodeWithContentDescription("birb").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Rooms").performClick()
+        waitFor { compose.onNodeWithText("Find rooms", substring = true).isDisplayed() }
+        pressBack()
+        waitFor { compose.onNodeWithText("Find rooms", substring = true).isNotDisplayed() }
+        repeat(3) { pressBack() }
+        compose.onNodeWithText("good morning birds").assertIsDisplayed()
+        assertFalse((back as android.app.Activity).isFinishing)
+        assertEquals(Link.ONLINE, vm.link)
     }
 }

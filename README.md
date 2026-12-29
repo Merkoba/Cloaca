@@ -15,6 +15,7 @@ This is an early version. It was built by studying how the web client talks to t
 - **Replies**: tap the arrow to answer a message, or tap a `>>123` link to jump to it
 - **Mentions**: type `@` for suggestions, or tap a name. Messages that mention you are highlighted
 - Greentext, links and the site's own emojis
+- The back button closes whatever is open but never leaves the chat
 - Messages from people you blocked on the site stay hidden
 
 ### Writing

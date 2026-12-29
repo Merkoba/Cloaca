@@ -65,6 +65,9 @@ fun ChatScreen(vm: ChatViewModel) {
         insert("@${u.name} ")
     }
 
+    // Back never leaves the chat. The handlers after this one come first and close whatever is open.
+    BackHandler {}
+
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     LaunchedEffect(vm.notice) { vm.notice?.let { snackbar.showSnackbar(it); vm.notice = null } }
 
