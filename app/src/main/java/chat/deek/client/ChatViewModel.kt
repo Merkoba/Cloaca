@@ -36,7 +36,7 @@ import org.json.JSONObject
 const val SITE = "https://deek.chat"
 
 class CloacaApp : Application(), ImageLoaderFactory {
-    val userAgent: String by lazy { WebSettings.getDefaultUserAgent(this) + " Cloaca/0.2" }
+    val userAgent: String by lazy { WebSettings.getDefaultUserAgent(this) + " Cloaca/${BuildConfig.VERSION_NAME}" }
     val api: DeekApi by lazy { DeekApi(SITE, WebCookies, userAgent) }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
@@ -77,6 +77,7 @@ class ChatViewModel(app: Application, private val api: DeekApi) : AndroidViewMod
     private var retry: Job? = null
     private var starting: Job? = null
     val room: Room? get() = rooms.firstOrNull { it.id == currentRoom }
+    val http get() = api.http
     fun url(path: String) = api.url(path)
 
     // ---- Session ----

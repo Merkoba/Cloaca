@@ -1,16 +1,11 @@
 package chat.deek.client
 
-import android.content.Intent
 import android.net.Uri
-import android.webkit.CookieManager
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,10 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.*
@@ -51,9 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -350,51 +340,6 @@ private fun FilePreview(vm: ChatViewModel, f: Attachment, onOpen: () -> Unit) {
             Icon(when (f.kind) { Attachment.Kind.VIDEO -> Icons.Default.PlayArrow; Attachment.Kind.AUDIO -> Icons.Default.MusicNote; else -> Icons.Default.Description }, null)
         },
     )
-}
-
-@Composable
-private fun FileViewer(vm: ChatViewModel, f: Attachment, onClose: () -> Unit) {
-    val url = vm.url("/storage/files/" + f.name)
-    val context = LocalContext.current
-
-    if (f.kind == Attachment.Kind.OTHER) {
-        LaunchedEffect(f) {
-            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            catch (e: android.content.ActivityNotFoundException) { vm.notice = "No app can open this file" }
-
-            onClose()
-        }
-
-        return
-    }
-
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-            if (f.kind == Attachment.Kind.IMAGE) {
-                var scale by remember { mutableFloatStateOf(1f) }
-                var x by remember { mutableFloatStateOf(0f) }
-                var y by remember { mutableFloatStateOf(0f) }
-
-                AsyncImage(url, "Image", Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        scale = (scale * zoom).coerceIn(1f, 8f)
-                        val maxX = size.width * (scale - 1) / 2; val maxY = size.height * (scale - 1) / 2
-                        x = (x + pan.x).coerceIn(-maxX, maxX); y = (y + pan.y).coerceIn(-maxY, maxY)
-                    }
-                }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = x; translationY = y }, contentScale = ContentScale.Fit)
-            } else AndroidView({ c ->
-                VideoView(c).apply {
-                    val headers = CookieManager.getInstance().getCookie(url)?.let { mapOf("Cookie" to it) }.orEmpty()
-                    setVideoURI(Uri.parse(url), headers)
-                    setMediaController(MediaController(c).also { it.setAnchorView(this) })
-                    setOnErrorListener { _, _, _ -> vm.notice = "Can't play this file"; onClose(); true }
-                    start()
-                }
-            }, Modifier.fillMaxWidth())
-
-            IconButton(onClose, Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(8.dp)) { Icon(Icons.Default.Close, "Close", tint = Color.White) }
-        }
-    }
 }
 
 @Composable

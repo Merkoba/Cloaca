@@ -83,7 +83,7 @@ If `sideload.keystore` is in the project root, the build is signed with it. Othe
 
 ## How it's made
 
-Cloaca is written in Kotlin with Jetpack Compose. It uses OkHttp for networking and Coil for pictures.
+Cloaca is written in Kotlin with Jetpack Compose. It uses OkHttp for networking, Coil for pictures and Media3 for video and audio.
 
 | File | What it does |
 |---|---|
@@ -91,7 +91,8 @@ Cloaca is written in Kotlin with Jetpack Compose. It uses OkHttp for networking 
 | `Model.kt` | Users, rooms and messages, and how they are read from the server |
 | `RichText.kt` | Turns message markup into text, links, replies, mentions and emojis |
 | `ChatViewModel.kt` | Session, live events and everything the screens can do |
-| `ChatScreen.kt` | The chat, room list, message box and file viewer |
+| `ChatScreen.kt` | The chat, room list and message box |
+| `Viewer.kt` | Full-screen pictures, video and audio |
 | `MainActivity.kt` | Startup, theme and the login page |
 
 ### How deek.chat works

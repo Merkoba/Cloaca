@@ -182,4 +182,30 @@ class ScreenTest {
         waitFor { vm.loadError != null }
         assertEquals(Screen.LOADING, vm.screen)
     }
+
+    /** Opens a file sent by someone and returns once the viewer has asked the server for it. */
+    private fun openFile(name: String) {
+        launch()
+        waitText("good morning birds")
+        val extension = "." + name.substringAfterLast('.')
+        push("""{"type":"files","roomId":1,"userId":5,"data":{"id":300,"userId":5,"name":"toucan","text":"","files":[{"name":"$name","extension":"$extension"}]}}""")
+        val node = if (extension == ".jpg") hasContentDescription("Image") else hasText(name)
+        waitFor { compose.onAllNodes(node).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(node).performClick()
+        waitFor { paths.any { it == "GET /storage/files/$name" } }
+    }
+
+    @Test fun missingVideoSaysWhy() {
+        openFile("gone.mp4")
+        waitText("no longer on the server"); compose.waitForIdle(); shot("viewer-error")
+        compose.onNodeWithText("Try again").performClick()
+        waitFor { paths.count { it == "GET /storage/files/gone.mp4" } >= 2 }
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("Couldn't open this file").assertDoesNotExist()
+    }
+
+    @Test fun missingPictureSaysWhy() {
+        openFile("gone.jpg")
+        waitText("no longer on the server")
+    }
 }
