@@ -1,0 +1,185 @@
+package chat.deek.client
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.os.Looper
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import okhttp3.CookieJar
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.*
+import org.json.JSONObject
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Runs the real screens and networking against a fake server that speaks the web client's protocol. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h820dp-xhdpi")
+class ScreenTest {
+    @get:Rule val compose = createComposeRule()
+    private val server = MockWebServer()
+    private val received = CopyOnWriteArrayList<JSONObject>()
+    private val paths = CopyOnWriteArrayList<String>()
+    @Volatile private var socket: WebSocket? = null
+    @Volatile private var loggedIn = true
+    private var vm: ChatViewModel? = null
+
+    @Before fun setUp() {
+        val now = System.currentTimeMillis() / 1000
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path!!; paths += "${request.method} $path"
+                if (!loggedIn) return MockResponse().setResponseCode(401).setBody("Unauthorized")
+
+                val body = when {
+                    path == "/ws" -> return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) { socket = webSocket }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            val o = JSONObject(text); received += o
+
+                            if (o.getString("type") == "message") webSocket.send(
+                                """{"type":"message","roomId":${o.getLong("roomId")},"userId":7,"data":{"id":900,"userId":7,"name":"me","text":${JSONObject.quote(o.getString("data"))},"files":null,"mentions":null}}""")
+                        }
+                    })
+                    path == "/user" -> """{"id":7,"name":"me","color":"#8bd5ff","role":2}"""
+                    path == "/rooms/fetch/subscribed" -> """[{"room":{"id":1,"name":"main","isRealtime":true}},{"room":{"id":2,"name":"music"}}]"""
+                    path == "/user/blocked" -> """{"66":{"id":66,"name":"troll"}}"""
+                    path == "/fetch/emojis" -> """{"emojis":{"birb":"birb.png"}}"""
+                    path == "/message/fetch/1" -> """[
+                        {"userId":5,"name":"toucan","color":"#ffb347","createdAt":${now - 600},"messages":[{"id":101,"text":"good morning birds","files":[]},{"id":102,"text":"&gt;waking up before noon\nwho does that https://deek.chat/","files":[]}]},
+                        {"userId":66,"name":"troll","color":"#fff","createdAt":${now - 550},"messages":[{"id":103,"text":"BLOCKED TEXT","files":[]}]},
+                        {"userId":8,"name":"shoebill","color":"#000040","createdAt":${now - 500},"messages":[{"id":104,"text":"&gt;&gt;101 morning &lt;@7&gt;","files":null,"mentions":[{"userId":7,"name":"me"}]}]}]"""
+                    path.startsWith("/message/fetch/") -> "[]"
+                    path.startsWith("/message/fetchPrevious/1/101") -> """[{"userId":5,"name":"toucan","color":"#ffb347","createdAt":${now - 9000},"messages":[{"id":90,"text":"an older message","files":[]}]}]"""
+                    path.startsWith("/message/fetchPrevious") -> "null"
+                    path.startsWith("/message/fetchMessagesAfterId/1/") -> """[{"userId":5,"name":"toucan","color":"#ffb347","createdAt":$now,"messages":[{"id":950,"text":"sent while away","files":[]}]}]"""
+                    path.startsWith("/message/fetchMessagesAfterId/") -> "[]"
+                    path.startsWith("/users/") -> """[{"id":5,"name":"toucan","color":"#ffb347"},{"id":8,"name":"shoebill","color":"#000040"},{"id":7,"name":"me","color":"#8bd5ff"}]"""
+                    else -> return MockResponse().setResponseCode(404)
+                }
+
+                return MockResponse().setBody(body)
+            }
+        }
+
+        server.start()
+    }
+
+    @After fun tearDown() { vm?.onHidden(); socket?.close(1000, null); server.shutdown() }
+
+    private fun launch(): ChatViewModel {
+        val vm = ChatViewModel(ApplicationProvider.getApplicationContext(), DeekApi(server.url("/").toString(), CookieJar.NO_COOKIES, "test"))
+        compose.setContent { CloacaTheme { if (vm.screen == Screen.CHAT) ChatScreen(vm) } }
+        this.vm = vm
+        vm.onVisible()
+        return vm
+    }
+
+    private fun waitFor(condition: () -> Boolean) = compose.waitUntil(15_000) { shadowOf(Looper.getMainLooper()).idle(); condition() }
+    private fun waitText(text: String) = waitFor { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun push(json: String) { socket!!.send(json) }
+
+    private fun shot(name: String) {
+        val file = File("build/screenshots/$name.png").apply { parentFile!!.mkdirs() }
+        val view = (compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().root as ViewRootForTest).view
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnIdle { view.draw(android.graphics.Canvas(bitmap)) }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun chatRoundTrip() {
+        val vm = launch()
+        waitText("good morning birds"); waitText("an older message")
+        compose.onNodeWithText("BLOCKED TEXT").assertDoesNotExist()
+        waitFor { received.any { it.getString("type") == "userLoaded" } }
+        assertEquals("joined", received.first().getString("type"))
+
+        // Someone types live, then finishes.
+        push("""{"type":"messageStart","roomId":1,"userId":5,"data":{"userId":5,"name":"toucan","text":"I am typ"}}""")
+        waitText("I am typ")
+        push("""{"type":"messageChange","roomId":1,"userId":5,"data":{"userId":5,"text":"I am typing this"}}""")
+        waitText("I am typing this")
+        shot("chat")
+        push("""{"type":"messageEnd","roomId":1,"userId":5,"data":{"id":105,"userId":5,"name":"toucan","text":"I am done","files":null,"mentions":null}}""")
+        waitText("I am done")
+        compose.onNodeWithText("I am typing this", substring = true).assertDoesNotExist()
+
+        // Unread count for the other room, then send with a mention picked from suggestions.
+        push("""{"type":"message","roomId":2,"userId":5,"data":{"id":200,"userId":5,"name":"toucan","text":"song"}}""")
+        waitFor { vm.rooms.first { it.id == 2L }.unread == 1 }
+        compose.onNode(hasSetTextAction()).performTextInput("hi @shoe")
+        compose.waitUntilAtLeastOneExists(hasText("shoebill") and hasClickAction() and hasAnyAncestor(hasScrollAction()), 5_000)
+        compose.onAllNodes(hasText("shoebill") and hasClickAction()).onLast().performClick()
+        compose.onNodeWithContentDescription("Send").performClick()
+        waitFor { received.any { it.getString("type") == "message" } }
+        assertEquals("hi <@8>", received.first { it.getString("type") == "message" }.getString("data"))
+        waitFor { vm.messages[1L]!!.any { it.id == 900L } }
+
+        compose.onNodeWithContentDescription("Rooms").performClick()
+        waitText("Find rooms"); compose.waitForIdle(); shot("rooms")
+    }
+
+    @Test fun reconnectFetchesMissedMessages() {
+        val vm = launch()
+        waitText("good morning birds")
+        compose.runOnIdle { vm.onHidden() }
+        compose.runOnIdle { assertEquals(Link.OFFLINE, vm.link); vm.onVisible() }
+        waitText("sent while away")
+        assertEquals(1, paths.count { it == "GET /message/fetch/1" })
+    }
+
+    @Test fun expiredSessionShowsLogin() {
+        loggedIn = false
+        val vm = launch()
+        waitFor { vm.screen == Screen.LOGIN }
+    }
+
+    @Test fun filesAreUploaded() {
+        val vm = launch()
+        waitText("good morning birds")
+        val file = File.createTempFile("bird", ".jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        compose.runOnIdle { vm.sendFiles("look", listOf(android.net.Uri.fromFile(file))) {} }
+        waitFor { paths.any { it == "POST /message/send/1" } }
+    }
+
+    @Test fun loginPageFillsTheScreen() {
+        compose.setContent { CloacaTheme { LoginPage("test") {} } }
+        compose.waitForIdle()
+
+        fun find(v: android.view.View): android.webkit.WebView? = v as? android.webkit.WebView
+            ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+
+        val web = find((compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view)!!
+        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, web.layoutParams.height)
+
+        // Robolectric's fake WebView never measures itself, so check the space it is given.
+        assertTrue((web.parent as android.view.View).height > 1000)
+
+        assertEquals("https://deek.chat/login", shadowOf(web).lastLoadedUrl)
+    }
+
+    @Test fun refusedSessionAfterLoginShowsAnError() {
+        loggedIn = false
+        val vm = launch()
+        waitFor { vm.screen == Screen.LOGIN }
+        compose.runOnIdle { vm.loggedIn() }
+        waitFor { vm.loadError != null }
+        assertEquals(Screen.LOADING, vm.screen)
+    }
+}

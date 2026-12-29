@@ -1,0 +1,7 @@
+<resources>
+    <color name="icon_bg">#1365C0</color>
+    <color name="bg">#0B1020</color>
+    <style name="Theme.Cloaca" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+    </style>
+</resources>
