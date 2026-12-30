@@ -17,6 +17,8 @@ When you release a new version of Cloaca, push it to GitHub automatically, witho
 
 Never commit `sideload.keystore` or APK files. Every release must be signed with the same `sideload.keystore`, or it won't install over the existing app.
 
+The key is in the `cloaca` folder of the private repo `madprops/keys`. If `sideload.keystore` isn't in the project root, copy it from there before building, because the build doesn't warn you: it signs with this computer's debug key instead. If you can't reach that repo, ask the user for access. Never create a new key.
+
 ## Vertical spacing (blank lines)
 
 Follow a strict structural rule for blank lines rather than grouping statements by how related they are. It applies to statements in a block or lambda, class members and top-level declarations, in both `.kt` and `.kts` files.
