@@ -132,3 +132,7 @@ A change on the site can break the app.
 ## Disclaimer
 
 Cloaca is an unofficial app and is not affiliated with deek.chat. Everything it shows is posted by the site's users and belongs to its respective owners.
+
+## License
+
+Cloaca is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It comes with no warranty. See [LICENSE](LICENSE) for the full text.
