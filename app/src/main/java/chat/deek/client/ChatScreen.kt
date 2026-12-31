@@ -237,12 +237,17 @@ private fun MessageList(
                 val previous = list.getOrNull(i + 1)
                 val first = previous == null || previous.userId != m.userId || m.createdAt - previous.createdAt > 5 * 60_000
 
-                MessageRow(vm, m, first, m.id == highlighted, onReply, onMention, onOpenFile) { target ->
+                fun jump(target: Long?) {
                     val index = list.indexOfFirst { it.id == target }
 
                     if (index >= 0) { highlighted = target; scope.launch { state.animateScrollToItem(index) } }
                     else vm.notice = "That message isn't loaded. Scroll up to load older ones."
                 }
+
+                MessageRow(
+                    vm, m, first, m.id == highlighted, onReply, onMention, onOpenFile, ::jump,
+                    onQuote = { pieces, piece -> jump(RichText.quoted(pieces, piece, list.drop(i + 1))) },
+                )
             }
 
             if (vm.loadingOlder) item { Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
@@ -258,6 +263,7 @@ private fun MessageList(
 private fun MessageRow(
     vm: ChatViewModel, m: Message, first: Boolean, highlighted: Boolean,
     onReply: (Long) -> Unit, onMention: (User) -> Unit, onOpenFile: (Attachment) -> Unit, onJump: (Long) -> Unit,
+    onQuote: (List<Piece>, Int) -> Unit,
 ) {
     val me = vm.me?.id
 
@@ -283,7 +289,7 @@ private fun MessageRow(
                 Text(time(m.createdAt), color = Muted, style = MaterialTheme.typography.labelSmall)
             }
 
-            if (m.text.isNotEmpty() || m.live) MessageText(vm, m, onJump)
+            if (m.text.isNotEmpty() || m.live) MessageText(vm, m, onJump, onQuote)
             m.files.forEach { FilePreview(vm, it) { onOpenFile(it) } }
         }
 
@@ -294,15 +300,15 @@ private fun MessageRow(
 }
 
 @Composable
-private fun MessageText(vm: ChatViewModel, m: Message, onJump: (Long) -> Unit) {
+private fun MessageText(vm: ChatViewModel, m: Message, onJump: (Long) -> Unit, onQuote: (List<Piece>, Int) -> Unit) {
     val pieces = remember(m.text, m.mentions) { RichText.parse(m.text, m.mentions) }
     val accent = MaterialTheme.colorScheme.primary
     val inline = mutableMapOf<String, InlineTextContent>()
 
     val text = buildAnnotatedString {
-        pieces.forEach { p ->
+        pieces.forEachIndexed { i, p ->
             when (p) {
-                is Piece.Text -> if (p.quote) withStyle(SpanStyle(Quote)) { append(p.text) } else append(p.text)
+                is Piece.Text -> if (p.quote) withLink(LinkAnnotation.Clickable("quote", TextLinkStyles(SpanStyle(Quote))) { onQuote(pieces, i) }) { append(p.text) } else append(p.text)
                 is Piece.Link -> withLink(LinkAnnotation.Url(p.url, TextLinkStyles(SpanStyle(accent, textDecoration = TextDecoration.Underline)))) { append(p.url) }
                 is Piece.Reply -> withLink(LinkAnnotation.Clickable("reply", TextLinkStyles(SpanStyle(accent))) { onJump(p.id) }) { append(">>${p.id}") }
                 is Piece.Mention -> withStyle(SpanStyle(if (p.userId == vm.me?.id) Color(0xFFFFC14D) else accent, fontWeight = FontWeight.Bold)) { append("@${p.name}") }

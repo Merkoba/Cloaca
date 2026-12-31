@@ -32,7 +32,7 @@ object RichText {
             decode(raw).split("\n").forEachIndexed { i, line ->
                 if (i > 0) { quote = false; text("\n"); lineStart = true }
                 if (line.isEmpty()) return@forEachIndexed
-                if (lineStart) { quote = line.startsWith(">") && !Regex("^>>\\d").containsMatchIn(line); lineStart = false }
+                if (lineStart) { quote = isQuote(line); lineStart = false }
                 var pos = 0
 
                 for (m in special.findAll(line)) {
@@ -84,6 +84,43 @@ object RichText {
 
         run(html.substring(pos))
         return out
+    }
+
+    /** Whether the line quotes someone's words. ">>12" is a reply to a message instead. */
+    private fun isQuote(line: String) = line.startsWith(">") && !Regex("^>>\\d").containsMatchIn(line)
+
+    private fun plain(pieces: List<Piece>) = pieces.joinToString("") {
+        when (it) {
+            is Piece.Text -> it.text
+            is Piece.Link -> it.url
+            is Piece.Reply -> ">>${it.id}"
+            is Piece.Mention -> "@${it.name}"
+            is Piece.Emoji -> ":${it.label}:"
+        }
+    }
+
+    /**
+     * The message that the quoted text at [index] comes from. That is the ">>12" above it, if there is one.
+     * Otherwise it's the newest of the [older] messages (newest first) that says the same.
+     */
+    fun quoted(pieces: List<Piece>, index: Int, older: List<Message>): Long? {
+        pieces.take(index).lastOrNull { it is Piece.Reply }?.let { return (it as Piece.Reply).id }
+        val before = plain(pieces.take(index)).substringAfterLast("\n")
+        val after = plain(pieces.drop(index)).substringBefore("\n")
+        val words = (before + after).removePrefix(">").trim()
+        if (words.isEmpty()) return null
+        var partial: Long? = null
+
+        for (m in older) {
+            if (m.live || m.id <= 0) continue
+            val lines = plain(parse(m.text, m.mentions)).lines()
+            if (lines.any { it.trim().equals(words, true) }) return m.id
+
+            // Others may have quoted the same words, so their quotes don't count.
+            if (partial == null && lines.any { !isQuote(it) && it.contains(words, true) }) partial = m.id
+        }
+
+        return partial
     }
 
     fun decode(s: String): String = entity.replace(s) {

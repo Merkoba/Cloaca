@@ -148,6 +148,40 @@ class ScreenTest {
         waitText("Find rooms"); compose.waitForIdle(); shot("rooms")
     }
 
+    @Test fun tappingAQuoteScrollsToItsMessage() {
+        val vm = launch()
+        waitText("good morning birds")
+
+        fun say(id: Int, text: String) =
+            push("""{"type":"message","roomId":1,"userId":5,"data":{"id":$id,"userId":5,"name":"toucan","text":"$text"}}""")
+
+        for (i in 300..339) say(i, "filler $i")
+        say(340, "&gt;good morning birds")
+        say(341, "&gt;nobody said this")
+        waitFor { vm.messages[1L]!!.any { it.id == 341L } }
+
+        // A burst of messages can leave the list scrolled up.
+        fun toBottom() {
+            compose.waitForIdle()
+            val button = compose.onAllNodesWithContentDescription("Newest messages")
+            if (button.fetchSemanticsNodes().isNotEmpty()) button.onFirst().performClick()
+            waitText("nobody said this")
+        }
+
+        fun tap(text: String) = compose.onNodeWithText(text).performTouchInput { click(centerLeft + androidx.compose.ui.geometry.Offset(20f, 0f)) }
+        toBottom()
+        compose.onNodeWithText("good morning birds").assertDoesNotExist()
+        tap(">good morning birds")
+        waitFor { compose.onAllNodesWithText("good morning birds").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithText("good morning birds").assertIsDisplayed()
+        assertNull(vm.notice)
+        shot("quote-jump")
+        toBottom()
+        tap(">nobody said this")
+        waitFor { vm.notice != null }
+    }
+
     @Test fun reconnectFetchesMissedMessages() {
         val vm = launch()
         waitText("good morning birds")

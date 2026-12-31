@@ -35,6 +35,27 @@ class LogicTest {
         assertEquals(emptyList<Piece>(), RichText.parse(""))
     }
 
+    @Test fun quotesLeadToTheirMessage() {
+        val older = listOf(
+            msg(5, text = "&gt;good morning\nsame"), msg(4, text = "&gt;&gt;1 Good morning birds"),
+            msg(3, text = "see https://a.b/ now"), msg(2, text = "good morning"), msg(1, text = "hi"),
+        )
+
+        fun find(text: String, from: List<Message> = older): Long? {
+            val p = RichText.parse(text)
+            return RichText.quoted(p, p.indexOfLast { it is Piece.Text && it.quote }, from)
+        }
+
+        assertEquals(2L, find("&gt;good morning\nyes"))
+        assertEquals(4L, find("&gt; morning birds"))
+        assertEquals(5L, find("&gt;&gt;good morning"))
+        assertEquals(3L, find("&gt;see https://a.b/ now"))
+        assertEquals(1L, find("&gt;&gt;1\n&gt;good morning"))
+        assertNull(find("&gt;never said"))
+        assertNull(find("&gt;"))
+        assertNull(find("&gt;typing", listOf(msg(0, text = "typing").copy(live = true))))
+    }
+
     @Test fun mentionsAreSerialized() {
         val users = listOf(User(1, "bob"), User(2, "bob smith"))
         assertEquals("hi <@2>, <@1>! x@bob @bobby", RichText.serializeMentions("hi @bob smith, @bob! x@bob @bobby", users))

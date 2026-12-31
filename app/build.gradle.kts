@@ -12,8 +12,8 @@ android {
         applicationId = "chat.deek.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.4.1"
+        versionCode = 9
+        versionName = "0.5.0"
     }
 
     // Personal sideload key. Updates must be signed with the same one, so keep it backed up.
