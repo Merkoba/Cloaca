@@ -56,6 +56,18 @@ class LogicTest {
         assertNull(find("&gt;typing", listOf(msg(0, text = "typing").copy(live = true))))
     }
 
+    @Test fun quotesToTheSameMessageAreGrouped() {
+        val older = listOf(msg(3, text = "blue\ngreen"), msg(2, text = "see https://a.b/ now"))
+        val p = RichText.parse("&gt;blue\n&gt;green\nyes\n&gt;see https://a.b/ now\n&gt;lost\n&gt;gone\n&gt;&gt;1 &gt;&gt;2\nend")
+
+        assertEquals(listOf(
+            Quoted(3, ">blue\n>green"), Quoted(2, ">see https://a.b/ now\n>>2"), Quoted(null, ">lost"), Quoted(null, ">gone"), Quoted(1, ">>1"),
+        ), RichText.quotes(p, older))
+
+        assertTrue(RichText.hasQuotes(p))
+        assertFalse(RichText.hasQuotes(RichText.parse("5 &gt; 4 https://a.b/")))
+    }
+
     @Test fun mentionsAreSerialized() {
         val users = listOf(User(1, "bob"), User(2, "bob smith"))
         assertEquals("hi <@2>, <@1>! x@bob @bobby", RichText.serializeMentions("hi @bob smith, @bob! x@bob @bobby", users))

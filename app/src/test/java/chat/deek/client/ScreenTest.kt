@@ -168,7 +168,7 @@ class ScreenTest {
             waitText("nobody said this")
         }
 
-        fun tap(text: String) = compose.onNodeWithText(text).performTouchInput { click(centerLeft + androidx.compose.ui.geometry.Offset(20f, 0f)) }
+        fun tap(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).performTouchInput { click(centerLeft + androidx.compose.ui.geometry.Offset(20f, 0f)) }
         toBottom()
         compose.onNodeWithText("good morning birds").assertDoesNotExist()
         tap(">good morning birds")
@@ -180,6 +180,25 @@ class ScreenTest {
         toBottom()
         tap(">nobody said this")
         waitFor { vm.notice != null }
+    }
+
+    @Test fun tappingAMessageListsItsQuotes() {
+        val vm = launch()
+        waitText("good morning birds")
+        waitText("No.101"); waitText("102")
+        push("""{"type":"message","roomId":1,"userId":8,"data":{"id":340,"userId":8,"name":"shoebill","text":"&gt;good morning birds\nhello\n&gt;who does that\nme"}}""")
+        waitText("No.340"); compose.waitForIdle()
+
+        // The right end of the message is far from the quoted words.
+        fun tap(text: String) = compose.onNodeWithText(text, substring = true).performTouchInput { click(centerRight - androidx.compose.ui.geometry.Offset(150f, 0f)) }
+        tap("an older message")
+        compose.onNodeWithText("Jump to quote").assertDoesNotExist()
+        tap("No.340")
+        waitText("Jump to quote"); compose.waitForIdle(); shot("quotes", last = true)
+        compose.onNode(hasText(">who does that") and hasClickAction()).performClick()
+        waitFor { compose.onAllNodesWithText("Jump to quote").fetchSemanticsNodes().isEmpty() }
+        assertNull(vm.notice)
+        shot("ids")
     }
 
     @Test fun reconnectFetchesMissedMessages() {

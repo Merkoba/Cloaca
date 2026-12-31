@@ -8,6 +8,9 @@ sealed interface Piece {
     data class Emoji(val path: String, val label: String) : Piece
 }
 
+/** Words taken from another message, and the message they lead to, if it was found. */
+data class Quoted(val target: Long?, val text: String)
+
 /** Turns the server's message HTML into pieces the UI can draw. Unknown tags are dropped. */
 object RichText {
     private val tag = Regex("""<(/?[a-zA-Z][^>]*)>""")
@@ -89,7 +92,7 @@ object RichText {
     /** Whether the line quotes someone's words. ">>12" is a reply to a message instead. */
     private fun isQuote(line: String) = line.startsWith(">") && !Regex("^>>\\d").containsMatchIn(line)
 
-    private fun plain(pieces: List<Piece>) = pieces.joinToString("") {
+    fun plain(pieces: List<Piece>) = pieces.joinToString("") {
         when (it) {
             is Piece.Text -> it.text
             is Piece.Link -> it.url
@@ -99,15 +102,39 @@ object RichText {
         }
     }
 
+    /** The whole line that the piece at [index] is on. */
+    private fun line(pieces: List<Piece>, index: Int) =
+        plain(pieces.take(index)).substringAfterLast("\n") + plain(pieces.drop(index)).substringBefore("\n")
+
+    fun hasQuotes(pieces: List<Piece>) = pieces.any { it is Piece.Reply || it is Piece.Text && it.quote }
+
+    /** Everything a message quotes, in order. Lines that lead to the same message are put together. */
+    fun quotes(pieces: List<Piece>, older: List<Message>): List<Quoted> {
+        val out = mutableListOf<Quoted>()
+
+        pieces.forEachIndexed { i, p ->
+            val startsLine = i == 0 || plain(pieces.take(i)).endsWith("\n")
+
+            val new = when {
+                p is Piece.Reply -> Quoted(p.id, ">>${p.id}")
+                p is Piece.Text && p.quote && startsLine -> Quoted(quoted(pieces, i, older), line(pieces, i).trim())
+                else -> return@forEachIndexed
+            }
+
+            val same = out.indexOfFirst { new.target != null && it.target == new.target }
+            if (same < 0) out += new else out[same] = new.copy(text = out[same].text + "\n" + new.text)
+        }
+
+        return out
+    }
+
     /**
      * The message that the quoted text at [index] comes from. That is the ">>12" above it, if there is one.
      * Otherwise it's the newest of the [older] messages (newest first) that says the same.
      */
     fun quoted(pieces: List<Piece>, index: Int, older: List<Message>): Long? {
         pieces.take(index).lastOrNull { it is Piece.Reply }?.let { return (it as Piece.Reply).id }
-        val before = plain(pieces.take(index)).substringAfterLast("\n")
-        val after = plain(pieces.drop(index)).substringBefore("\n")
-        val words = (before + after).removePrefix(">").trim()
+        val words = line(pieces, index).removePrefix(">").trim()
         if (words.isEmpty()) return null
         var partial: Long? = null
 

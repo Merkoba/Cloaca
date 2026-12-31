@@ -220,11 +220,21 @@ private fun MessageList(
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var highlighted by remember { mutableStateOf<Long?>(null) }
+    var picking by remember { mutableStateOf<List<Quoted>?>(null) }
     val atBottom by remember { derivedStateOf { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 200 } }
     val nearTop by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 } }
     val newest = list.firstOrNull()?.let { it.id to it.live }
     LaunchedEffect(newest) { if (atBottom || state.firstVisibleItemIndex <= 1) state.scrollToItem(0) }
     LaunchedEffect(nearTop, list.size) { if (nearTop && list.isNotEmpty()) vm.loadOlder() }
+
+    fun jump(target: Long?) {
+        val index = list.indexOfFirst { it.id == target }
+
+        if (index >= 0) { highlighted = target; scope.launch { state.animateScrollToItem(index) } }
+        else vm.notice = "That message isn't loaded. Scroll up to load older ones."
+    }
+
+    picking?.let { quotes -> QuotePicker(quotes, list, onClose = { picking = null }) { picking = null; jump(it) } }
 
     Box(modifier.fillMaxWidth()) {
         when {
@@ -237,16 +247,10 @@ private fun MessageList(
                 val previous = list.getOrNull(i + 1)
                 val first = previous == null || previous.userId != m.userId || m.createdAt - previous.createdAt > 5 * 60_000
 
-                fun jump(target: Long?) {
-                    val index = list.indexOfFirst { it.id == target }
-
-                    if (index >= 0) { highlighted = target; scope.launch { state.animateScrollToItem(index) } }
-                    else vm.notice = "That message isn't loaded. Scroll up to load older ones."
-                }
-
                 MessageRow(
                     vm, m, first, m.id == highlighted, onReply, onMention, onOpenFile, ::jump,
                     onQuote = { pieces, piece -> jump(RichText.quoted(pieces, piece, list.drop(i + 1))) },
+                    onPick = { picking = RichText.quotes(it, list.drop(i + 1)) },
                 )
             }
 
@@ -263,9 +267,12 @@ private fun MessageList(
 private fun MessageRow(
     vm: ChatViewModel, m: Message, first: Boolean, highlighted: Boolean,
     onReply: (Long) -> Unit, onMention: (User) -> Unit, onOpenFile: (Attachment) -> Unit, onJump: (Long) -> Unit,
-    onQuote: (List<Piece>, Int) -> Unit,
+    onQuote: (List<Piece>, Int) -> Unit, onPick: (List<Piece>) -> Unit,
 ) {
     val me = vm.me?.id
+    val pieces = remember(m.text, m.mentions) { RichText.parse(m.text, m.mentions) }
+    val quotes = remember(pieces) { RichText.hasQuotes(pieces) }
+    val hasId = m.id > 0 && !m.live
 
     val tint = when {
         highlighted -> Color(0x406CB0FF)
@@ -274,10 +281,14 @@ private fun MessageRow(
     }
 
     Row(
-        Modifier.fillMaxWidth().background(tint).padding(start = 12.dp, end = 4.dp, top = if (first) 10.dp else 2.dp, bottom = 2.dp),
+        Modifier.fillMaxWidth().background(tint).clickable(quotes, "Show quotes") { onPick(pieces) }.padding(start = 12.dp, end = 4.dp, top = if (first) 10.dp else 2.dp, bottom = 2.dp),
         Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.width(36.dp)) { if (first) Avatar(vm, m.name, m.color, m.profilePicture) }
+        // Messages without a header show their number in the space under the picture.
+        Box(Modifier.width(36.dp)) {
+            if (first) Avatar(vm, m.name, m.color, m.profilePicture)
+            else if (hasId) Text("${m.id}", Modifier.align(Alignment.TopEnd), color = Muted.copy(alpha = .7f), fontSize = 9.sp, lineHeight = 21.sp, softWrap = false, overflow = TextOverflow.Visible)
+        }
 
         Column(Modifier.weight(1f)) {
             if (first) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -286,22 +297,22 @@ private fun MessageRow(
                     color = nameColor(m.color), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
 
-                Text(time(m.createdAt), color = Muted, style = MaterialTheme.typography.labelSmall)
+                Text(time(m.createdAt), color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                if (hasId) Text("No.${m.id}", color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
 
-            if (m.text.isNotEmpty() || m.live) MessageText(vm, m, onJump, onQuote)
+            if (m.text.isNotEmpty() || m.live) MessageText(vm, m, pieces, onJump, onQuote)
             m.files.forEach { FilePreview(vm, it) { onOpenFile(it) } }
         }
 
-        if (m.id > 0 && !m.live) IconButton({ onReply(m.id) }, Modifier.size(32.dp)) {
+        if (hasId) IconButton({ onReply(m.id) }, Modifier.size(32.dp)) {
             Icon(Icons.AutoMirrored.Filled.Reply, "Reply", Modifier.size(16.dp), tint = Muted.copy(alpha = .6f))
         }
     }
 }
 
 @Composable
-private fun MessageText(vm: ChatViewModel, m: Message, onJump: (Long) -> Unit, onQuote: (List<Piece>, Int) -> Unit) {
-    val pieces = remember(m.text, m.mentions) { RichText.parse(m.text, m.mentions) }
+private fun MessageText(vm: ChatViewModel, m: Message, pieces: List<Piece>, onJump: (Long) -> Unit, onQuote: (List<Piece>, Int) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val inline = mutableMapOf<String, InlineTextContent>()
 
@@ -326,6 +337,33 @@ private fun MessageText(vm: ChatViewModel, m: Message, onJump: (Long) -> Unit, o
     }
 
     Text(text, Modifier.alpha(if (m.live) .65f else 1f), inlineContent = inline, fontStyle = if (m.live) FontStyle.Italic else null, fontSize = 15.sp, lineHeight = 21.sp)
+}
+
+/** Lists what a message quotes, with big rows that are easy to tap. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuotePicker(quotes: List<Quoted>, list: List<Message>, onClose: () -> Unit, onPick: (Long?) -> Unit) = ModalBottomSheet(onClose, containerColor = Surface1) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+        item { Text("Jump to quote", Modifier.padding(20.dp, 0.dp, 20.dp, 8.dp), style = MaterialTheme.typography.titleLarge) }
+
+        items(quotes) { q ->
+            val target = q.target?.let { id -> list.firstOrNull { it.id == id } }
+
+            Column(Modifier.fillMaxWidth().clickable { onPick(q.target) }.padding(20.dp, 14.dp), Arrangement.spacedBy(4.dp)) {
+                Text(q.text, color = Quote, maxLines = 4, overflow = TextOverflow.Ellipsis)
+
+                if (target == null) Text("Not loaded", color = Muted, style = MaterialTheme.typography.bodySmall)
+                else {
+                    val said = RichText.plain(RichText.parse(target.text, target.mentions)).ifBlank { target.files.joinToString { it.name } }
+
+                    Text(buildAnnotatedString {
+                        withStyle(SpanStyle(nameColor(target.color), fontWeight = FontWeight.Bold)) { append(target.name) }
+                        append("  No.${target.id}\n$said")
+                    }, color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
 }
 
 /** Falls back to the emoji's name when it can't be shown. */
