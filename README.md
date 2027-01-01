@@ -99,6 +99,10 @@ The APK is written to `app/build/outputs/apk/release/`.
 
 If `sideload.keystore` is in the project root, the build is signed with it. Otherwise it uses your computer's standard debug key. Git ignores the file. Back it up, because Android only installs an update signed with the same key as the installed app.
 
+### Emulator
+
+Don't test on an Android emulator or virtual machine. It isn't necessary and it is too slow, especially in cloud sessions, so skip it: build the APK and try it on a real phone instead. The tests above don't need an emulator, so still run them.
+
 ## How it's made
 
 Cloaca is written in Kotlin with Jetpack Compose. It uses OkHttp for networking, Coil for pictures and Media3 for video and audio.
